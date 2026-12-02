@@ -1,0 +1,62 @@
+# 受信メール→/sales の活動: 専用箱(CRM_INBOUND_MAILBOX)をGraphで読み、件名の物件番号(P-6桁)で
+# 物件を特定して SalesActivity(手段=メール)を直接作る。SF離脱(2026-11-16)で止めた
+# crm-inbound-email.yml の代替（crm-inbound-email.yml は無効化したまま・変更しない）。
+# 公開リポ devlop-cron で実行（private Actions 課金を避ける）。
+# エンドポイントは CRON_SECRET(Bearer) で保護済み。GET ?take=N[&since=YYYY-MM-DD]。
+# ★本番に devlop 側(/api/sales/inbound-email)がデプロイされてから main に入れること。
+#   main に入れた時点で下の schedule で定期実行が始まる（未デプロイだと毎時404で失敗通知になる）。
+# 止まっていた期間の取りこぼし回収: workflow_dispatch の since に JST の日付（例 2026-11-16）を指定して手動実行。
+#   その日の0時以降のメールを古い順に、受付済みを飛ばして未処理だけ最大 take 件処理する（定期実行では since を付けない）。
+#   手動回収は毎時47分の定期実行と重ならない時刻に、take=100 で（重なると排他で skipped:"locked" の200になり何もしない）。
+#   応答に scanTruncated:true が出たら走査上限に達している。lastReceivedAt の日付を since にもう一度実行する。
+# 前提: Entra Mail.Read 同意済み + App Access Policy で専用箱に限定済み + env CRM_INBOUND_MAILBOX 設定済み。
+name: sales-inbound-email
+
+on:
+  schedule:
+    # 平日 09:00–18:00 JST を毎時（UTC 00–09 の月–金）。GitHub Actions(公開リポ)は無料。
+    - cron: "47 0-9 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      take:
+        description: "1回で処理する最大メール数"
+        required: false
+        default: "25"
+      since:
+        description: "取りこぼし回収: この日(JST・YYYY-MM-DD)の0時以降を古い順に処理（空なら通常実行）"
+        required: false
+        default: ""
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ingest:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger /sales inbound-email ingest
+        env:
+          TAKE_IN: ${{ github.event.inputs.take }}
+          SINCE_IN: ${{ github.event.inputs.since }}
+        run: |
+          set -u
+          TAKE="${TAKE_IN:-25}"
+          URL="https://portal.esco-duct.com/api/sales/inbound-email?take=${TAKE}"
+          if [ -n "${SINCE_IN:-}" ]; then
+            URL="${URL}&since=${SINCE_IN}"
+          fi
+          echo "== GET ${URL}"
+          code=$(curl -sS -o /tmp/out.json -w "%{http_code}" \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" "${URL}")
+          echo "HTTP ${code}"
+          head -c 1200 /tmp/out.json 2>/dev/null || true
+          echo ""
+          [ "${code}" = "200" ] || { echo "!! sales inbound-email ingest failed (HTTP ${code})"; exit 1; }
+          echo "Sales inbound-email ingest completed."
+
+      - name: Notify Teams on failure
+        if: failure()
+        uses: daigo-cloud/devlop-cron/.github/actions/notify-failure@main
+        with:
+          webhook-url: ${{ secrets.MONITORING_TEAMS_WEBHOOK_URL }}

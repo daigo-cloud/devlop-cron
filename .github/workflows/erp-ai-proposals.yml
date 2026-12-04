@@ -1,0 +1,39 @@
+name: ERP AI Proposals
+
+on:
+  # 内勤AI（売上伝票の下書き提案）。納期が来た受注から売上伝票の下書きと仕入金額の提案を作る。
+  # 毎朝 JST 07:03（UTC 22:03）。会社ごとの設定がOFFなら何も作らない（既定はOFF）。
+  # 本番データは下書き提案のみで、確定は内勤が画面で判断する。二重作成はエンドポイント側で抑制する。
+  # 止め方: このファイルの schedule を外す、または AI提案画面で会社の設定をOFFにする。
+  schedule:
+    - cron: "3 22 * * *"
+  workflow_dispatch:
+
+# 同一ワークフローの連続起動では古い実行をキャンセルし多重実行を防ぐ。
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  propose:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call ERP AI proposals endpoint
+        run: |
+          HTTP_STATUS=$(curl -s -o /tmp/erp_ai_body -w "%{http_code}" \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+            "https://portal.esco-duct.com/api/erp/cron/ai-proposals")
+          echo "HTTP status: $HTTP_STATUS"
+          cat /tmp/erp_ai_body || true
+          echo ""
+          if [ "$HTTP_STATUS" != "200" ]; then
+            echo "ERP AI proposals endpoint returned non-200: $HTTP_STATUS"
+            exit 1
+          fi
+          echo "ERP AI proposals run completed."
+
+      - name: Notify Teams on failure
+        if: failure()
+        uses: daigo-cloud/devlop-cron/.github/actions/notify-failure@main
+        with:
+          webhook-url: ${{ secrets.MONITORING_TEAMS_WEBHOOK_URL }}

@@ -42,6 +42,7 @@ gh secret set CRON_SECRET --repo daigo-cloud/devlop-cron
 | dsc-tentative-hold-expire | `43 21 * * *`（JST 06:43） | `/api/dsc/tentative-holds/expire`（POST・期限切れ仮押さえの自動解除・冪等） |
 | feedback-digest | `37 20 * * 0-4`（JST 平日 05:37） | `/api/feedback/digest`（POST・未対応フィードバックのAI判断待ち一覧を社長のTeams個人チャットへ。土日祝はサーバ側でskip） |
 | sales-alerts | 手動のみ（dry_run の既定は true・schedule は11/17に別途追加） | POST `/api/sales/cron/alerts?kind=stage0・stage5・inactivity30`（件数・状態のみ出力） |
+| sales-mail-capture | `23 0-11 * * 1-5`（平日毎時 JST 09:23-20:23）＋手動 | GET `/api/sales/mail-capture`（営業担当者の Outlook の受信・送信済みから顧客に紐付くメールを /sales の活動に取込・件数のみ出力。資格情報が未設定の間は skipped の200） |
 | sf-archive-import | `19 17 * * *`（JST 02:19）＋手動（dry_run 可） | POST `/api/sf-archive/cron/import`（全種別・partial 検知・error 非出力） |
 | genba-intake-retention | `29 18 * * *`（JST 03:29） | GET `/api/genba-intake/cron/retention`（未発注依頼の図面を到着183日で削除・1回200件まで。**2026-11-19 から本番削除**（件数確認の初回 11/19 は対象0件）。止めるときは `DRY_RUN="1"` に戻す） |
 

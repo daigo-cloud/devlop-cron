@@ -1,0 +1,46 @@
+# 営業メール自動取込: 営業担当者の Outlook の受信トレイと送信済みを Graph の差分(delta)で読み、
+# 件名の物件番号か相手のアドレス(SalesContact.email)で顧客に紐付いたメールだけを
+# /sales の活動(手段=メール)にする。
+# 専用の Entra アプリ(SALES_MAIL_CLIENT_ID/SECRET)と Exchange の RBAC for Applications で
+# 「営業メール取込」グループの人のメールボックスだけに読み取りを限定する。
+# 資格情報が未設定の間は skipped:"not_configured" の200で何もしない。
+# 応答は件数だけ（公開リポのためアドレス・件名を含めない）。
+# 公開リポ devlop-cron で実行（private Actions 課金を避ける）。
+# エンドポイントは CRON_SECRET(Bearer) で保護済み。GET（クエリなし）。
+# ★本番に devlop 側(/api/sales/mail-capture)がデプロイされてから main に入れること。
+#   main に入れた時点で下の schedule で定期実行が始まる（未デプロイだと毎時404で失敗通知になる）。
+# 毎時23分にしているのは、毎時47分の sales-inbound-email と重ならないようにするため。
+name: sales-mail-capture
+
+on:
+  schedule:
+    # 平日 09:23–20:23 JST を毎時（UTC 00–11 の月–金・JST = UTC+9）。GitHub Actions(公開リポ)は無料。
+    - cron: "23 0-11 * * 1-5"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger /sales mail-capture
+        run: |
+          set -u
+          URL="https://portal.esco-duct.com/api/sales/mail-capture"
+          echo "== GET ${URL}"
+          code=$(curl -sS -o /tmp/out.json -w "%{http_code}" \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" "${URL}")
+          echo "HTTP ${code}"
+          head -c 1200 /tmp/out.json 2>/dev/null || true
+          echo ""
+          [ "${code}" = "200" ] || { echo "!! sales mail-capture failed (HTTP ${code})"; exit 1; }
+          echo "Sales mail-capture completed."
+
+      - name: Notify Teams on failure
+        if: failure()
+        uses: daigo-cloud/devlop-cron/.github/actions/notify-failure@main
+        with:
+          webhook-url: ${{ secrets.MONITORING_TEAMS_WEBHOOK_URL }}

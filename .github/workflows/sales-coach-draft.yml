@@ -1,0 +1,40 @@
+name: Sales Coach Draft
+
+on:
+  # 営業コーチ: 対象の営業ごとに今日の指示の下書きを AI で作り、確認者へ Teams で知らせる。
+  # 毎朝 JST 06:27（UTC 21:27・混む毎時0分・30分を避ける）。土日祝・管理画面で「AIの下書き」が切の日は何もしない（成功で記録）。
+  # 下書きは確認者が出す・直して出す・出さないを選ぶまで本人には届かない。二重作成はエンドポイント側で抑制する。
+  # AI の利用料がかかるため社長の確認を取って登録（2026-12-06）。1人1日の回数上限あり。
+  # 止め方: このファイルの schedule を外す、または /sales/admin/coach で「AIの下書き」を切にする。
+  schedule:
+    - cron: "27 21 * * *"
+  workflow_dispatch:
+
+# 同一ワークフローの連続起動では古い実行をキャンセルし多重実行を防ぐ。
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  draft:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call sales coach draft endpoint
+        run: |
+          HTTP_STATUS=$(curl -s -o /tmp/coach_draft_body -w "%{http_code}" --max-time 120 \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+            "https://portal.esco-duct.com/api/sales/coach-draft")
+          echo "HTTP status: $HTTP_STATUS"
+          cat /tmp/coach_draft_body || true
+          echo ""
+          if [ "$HTTP_STATUS" != "200" ]; then
+            echo "Sales coach draft endpoint returned non-200: $HTTP_STATUS"
+            exit 1
+          fi
+          echo "Sales coach draft run completed."
+
+      - name: Notify Teams on failure
+        if: failure()
+        uses: daigo-cloud/devlop-cron/.github/actions/notify-failure@main
+        with:
+          webhook-url: ${{ secrets.MONITORING_TEAMS_WEBHOOK_URL }}

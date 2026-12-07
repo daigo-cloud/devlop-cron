@@ -1,0 +1,61 @@
+name: Cashflow Autofill
+
+on:
+  # 資金繰り表の自動入力（出どころから予定を資金繰り表へ入れ、経理へ事後報告する。金額は報告に載せない）。
+  # 毎日 JST 07:13（UTC 22:13）。アプリ設定の全体スイッチが切の間は何も入れない（実行は成功で記録される）。
+  # 同じ実行で、輸入スケジュール表の保存通知の購読（期限付き）も延ばす。
+  # 監視: devlop の lib/monitoring/cron.ts（jobKey cashflow/autofill）。2026-12-07 社長承認。
+  # 止め方: このファイルの schedule を外す、または資金繰りの「アプリ設定」で全体のスイッチを切にする。
+  schedule:
+    - cron: "13 22 * * *"
+  workflow_dispatch:
+
+# 同一ワークフローの連続起動では古い実行をキャンセルし多重実行を防ぐ。
+concurrency:
+  group: cashflow-autofill
+  cancel-in-progress: false
+
+jobs:
+  autofill:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Call cashflow autofill endpoint
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CRON_SECRET//[[:space:]]/}" ]; then
+            echo "::error::CRON_SECRET is not configured."
+            exit 1
+          fi
+          BODY_FILE=$(mktemp)
+          trap 'rm -f "$BODY_FILE"' EXIT
+          # 応答には相手先名などが入るため、本文・curl/JSON解析のエラー詳細は公開ログへ出さない。
+          if ! HTTP_STATUS=$(curl -s --connect-timeout 10 --max-time 300 \
+            -o "$BODY_FILE" -w "%{http_code}" \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            "https://portal.esco-duct.com/api/cashflow/board/autofill/cron" 2>/dev/null); then
+            echo "::error::Cashflow autofill request failed (transport error)."
+            exit 1
+          fi
+          echo "HTTP status: $HTTP_STATUS"
+          if [ "$HTTP_STATUS" != "200" ]; then
+            echo "::error::Cashflow autofill endpoint returned non-200 status."
+            exit 1
+          fi
+          if ! jq -es 'length == 1 and (.[0] | type == "object" and .ok == true and
+            ((.skipped == null) or (.skipped | type == "string" and test("^[a-z-]{1,40}$"))))' \
+            "$BODY_FILE" >/dev/null 2>&1; then
+            echo "::error::Cashflow autofill returned an invalid success response."
+            exit 1
+          fi
+          SKIPPED=$(jq -r '.skipped // "none"' "$BODY_FILE" 2>/dev/null)
+          echo "Cashflow autofill completed. skipped=${SKIPPED}"
+
+      - name: Notify Teams on failure
+        if: failure()
+        uses: daigo-cloud/devlop-cron/.github/actions/notify-failure@main
+        with:
+          webhook-url: ${{ secrets.MONITORING_TEAMS_WEBHOOK_URL }}

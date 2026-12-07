@@ -1,0 +1,48 @@
+# EEN内勤AI 業務A: 内勤の受信箱と fax@ に届いた注文メール/FAX を仕分けて、受注の下書き(AI提案)を作る。
+# 仕入先・客先へは何も送らない。下書きを登録するかどうかは内勤が AI提案の画面で決める。
+# 会社設定(ErpAiSetting.intakeEnabled)が ON の会社の受信箱だけを読む。既定は OFF で、
+# OFF の間は AI を呼ばずに skipped:"disabled" の200で何もしない（AI の利用料もかからない）。
+# 応答は件数だけ（公開リポのためアドレス・件名・取引先名を含めない）。
+# 公開リポ devlop-cron で実行（private Actions 課金を避ける）。
+# エンドポイントは CRON_SECRET(Bearer) で保護済み。GET（クエリなし）。
+# ★本番に devlop 側(/api/erp/cron/order-intake と見守りの登録 erp/order-intake)がデプロイされてから main に入れること。
+#   main に入れた時点で下の schedule で定期実行が始まる。
+# サーバ側はロックで二重実行を防ぎ、1回あたり約45秒で打ち切って残りは次の回に回す。
+# 4・19・34・49分にしているのは、15分ごとの外形監視・購読更新(0/15/30/45分)や他の毎時ジョブと重ならないようにするため。
+name: erp-order-intake
+
+on:
+  schedule:
+    # 平日 JST 8:04〜20:04 の15分ごと（JST = UTC+9）。GitHub Actions(公開リポ)は無料。
+    - cron: "4,19,34,49 23 * * 0-4" # JST 08:04–08:49（UTC 前日 日〜木）
+    - cron: "4,19,34,49 0-10 * * 1-5" # JST 09:04–19:49
+    - cron: "4 11 * * 1-5" # JST 20:04
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # 前の回が終わる前に次の回が来ても、走っている回は止めずに待たせる。
+  cancel-in-progress: false
+
+jobs:
+  intake:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger EEN order-intake
+        run: |
+          set -u
+          URL="https://portal.esco-duct.com/api/erp/cron/order-intake"
+          echo "== GET ${URL}"
+          code=$(curl -sS --max-time 120 -o /tmp/out.json -w "%{http_code}" \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" "${URL}")
+          echo "HTTP ${code}"
+          head -c 1200 /tmp/out.json 2>/dev/null || true
+          echo ""
+          [ "${code}" = "200" ] || { echo "!! EEN order-intake failed (HTTP ${code})"; exit 1; }
+          echo "EEN order-intake completed."
+
+      - name: Notify Teams on failure
+        if: failure()
+        uses: daigo-cloud/devlop-cron/.github/actions/notify-failure@main
+        with:
+          webhook-url: ${{ secrets.MONITORING_TEAMS_WEBHOOK_URL }}

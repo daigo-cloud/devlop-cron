@@ -44,7 +44,7 @@ gh secret set CRON_SECRET --repo daigo-cloud/devlop-cron
 | sales-alerts | 手動のみ（dry_run の既定は true・schedule は11/17に別途追加） | POST `/api/sales/cron/alerts?kind=stage0・stage5・inactivity30`（件数・状態のみ出力） |
 | sales-mail-capture | `23 0-11 * * 1-5`（平日毎時 JST 09:23-20:23）＋手動 | GET `/api/sales/mail-capture`（営業担当者の Outlook の受信・送信済みから顧客に紐付くメールを /sales の活動に取込・件数のみ出力。資格情報が未設定の間は skipped の200） |
 | sf-archive-import | `19 17 * * *`（JST 02:19）＋手動（dry_run 可） | POST `/api/sf-archive/cron/import`（全種別・partial 検知・error 非出力） |
-| genba-intake-retention | `29 18 * * *`（JST 03:29） | GET `/api/genba-intake/cron/retention`（未発注依頼の図面を到着183日で削除・1回200件まで。**2026-11-19 から本番削除**（件数確認の初回 11/19 は対象0件）。止めるときは `DRY_RUN="1"` に戻す） |
+| genba-intake-retention | `29 18 * * *`（JST 03:29） | GET `/api/genba-intake/cron/retention`（未発注依頼の図面を到着183日で削除・1回200件まで。**2026-12-07 から予行(DRY_RUN=1)へ戻した**（社長承認 Q-126）。本番削除へ戻す時は下の切替手順を参照） |
 
 > エンドポイント・スケジュールの正典は本体 `devlop` の運用方針に従う。
 > 変更時は本表とワークフローを同期すること。

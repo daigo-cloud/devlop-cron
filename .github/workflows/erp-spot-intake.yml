@@ -1,0 +1,48 @@
+# EEN内勤AI化 ① スポット・サンプル依頼: 画面(/erp/sales/spot-requests)で登録した Teams の依頼チャネル(スポット依頼・サンプル手配)の
+# 新しい投稿と返信を読み、記録して数える。Teams へは何も書かず、EEN の伝票も作らない。
+# 読み取りの設定が OFF の間は Graph を1回も呼ばずに skipped:"disabled" の200で何もしない（既定は OFF）。
+# AI で項目に分ける設定(PortalSetting erp.spotIntake.ai・読み取りとは別の設定・既定 OFF)が ON のときだけ、
+# 新しい依頼を Anthropic API で項目に分ける。月の呼び出し回数の上限（既定 300回/月）の中で行う。
+# 応答は件数だけ（公開リポのため本文・投稿者名・チャネル名を含めない）。
+# 公開リポ devlop-cron で実行（private Actions 課金を避ける）。
+# エンドポイントは CRON_SECRET(Bearer) で保護済み。GET（クエリなし）。本番 devlop 側(/api/erp/cron/spot-intake と
+# 見守りの登録 erp/spot-intake)はデプロイ済み。main に入れた時点で下の schedule で定期実行が始まる。
+# 読めなかったチャネル・項目に分けられなかった依頼があるとサーバは 503 を返す（下の失敗通知が飛ぶ）。読めた分は記録済み。
+# 7・22・37・52分にしているのは、15分ごとの外形監視・購読更新(0/15/30/45分)や注文メール取込 erp-order-intake(4/19/34/49分)と重ならないようにするため。
+name: erp-spot-intake
+
+on:
+  schedule:
+    # 平日 JST 8:07〜20:07 の15分ごと（JST = UTC+9）。GitHub Actions(公開リポ)は無料。
+    - cron: "7,22,37,52 23 * * 0-4" # JST 08:07–08:52（UTC 前日 日〜木）
+    - cron: "7,22,37,52 0-10 * * 1-5" # JST 09:07–19:52
+    - cron: "7 11 * * 1-5" # JST 20:07
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # 前の回が終わる前に次の回が来ても、走っている回は止めずに待たせる。
+  cancel-in-progress: false
+
+jobs:
+  intake:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger EEN spot-intake
+        run: |
+          set -u
+          URL="https://portal.esco-duct.com/api/erp/cron/spot-intake"
+          echo "== GET ${URL}"
+          code=$(curl -sS --max-time 120 -o /tmp/out.json -w "%{http_code}" \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" "${URL}")
+          echo "HTTP ${code}"
+          head -c 1200 /tmp/out.json 2>/dev/null || true
+          echo ""
+          [ "${code}" = "200" ] || { echo "!! EEN spot-intake failed (HTTP ${code})"; exit 1; }
+          echo "EEN spot-intake completed."
+
+      - name: Notify Teams on failure
+        if: failure()
+        uses: daigo-cloud/devlop-cron/.github/actions/notify-failure@main
+        with:
+          webhook-url: ${{ secrets.MONITORING_TEAMS_WEBHOOK_URL }}

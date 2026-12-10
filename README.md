@@ -29,7 +29,8 @@ gh secret set CRON_SECRET --repo daigo-cloud/devlop-cron
 | erp-notifications | `37 23 * * *`（JST 08:37） | `/api/erp/cron/notifications` |
 | erp-ai-proposals | `3 22 * * *`（JST 07:03） | `/api/erp/cron/ai-proposals` |
 | cashflow-autofill | `13 22 * * *`（JST 07:13） | `/api/cashflow/board/autofill/cron` |
-| sales-coach-draft | `27 21 * * *`（JST 06:27） | `/api/sales/coach-draft`（営業コーチの指示の下書きをAIで作り確認者へTeams通知。土日祝・AI切の日はサーバ側でskip。件数のみ出力） |
+| sales-coach-tick | `*/15 * * * *`（15分ごと） | `/api/sales/coach-tick`（営業コーチの目覚まし。管理画面で決めた JST・15分刻みの時刻を過ぎて未実行の処理＝AI下書き+学習メモ・本人への Teams 通知だけをサーバ側で実行。土日祝・停止スイッチ切の日は skip。件数・状態のみ出力） |
+| sales-coach-draft / sales-coach-notify | 手動実行（workflow_dispatch）のみ | `/api/sales/coach-draft` / `/api/sales/coach-notify`（定期実行は sales-coach-tick に移行済み） |
 | erp-sf-sync | `45 20 * * *`（JST 05:45） | `/api/erp/sf-sync` |
 | estimate-intake-sync | `7 21 * * *`（JST 06:07） | `/api/estimate/intake/sync` |
 | teams-news-sync | `21 13 * * 1-5`（平日 JST 22:21） | `/api/admin/notifications/teams-sync` |

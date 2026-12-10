@@ -1,0 +1,43 @@
+name: Sales Coach Tick
+
+on:
+  # 営業コーチの定期処理(AI下書き+学習メモ・本人への Teams 通知)の「15分ごとの目覚まし」。
+  # 実行する時刻は管理画面 /sales/admin/coach の「実行時刻」(JST・15分刻み)で決める。
+  # ここは15分ごとに呼ぶだけで、エンドポイント側が「設定時刻を過ぎていて未実行の処理」だけを動かす
+  # (GitHub の定期実行が数分〜数十分遅れても、その日のうちに1回だけ追いかけて実行する・二重実行しない)。
+  # 土日祝・停止スイッチが切の日は何もしない(成功で記録)。AIの下書きは管理画面で「AIの下書き」が切なら動かない。
+  # 止め方: このファイルの schedule を外す、または /sales/admin/coach の各スイッチを切にする。
+  # これは sales-coach-draft.yml(毎朝 6:27)と sales-coach-notify.yml(平日 8:33・13:03)の定期実行を置き換える
+  # (両ファイルは手動実行 workflow_dispatch 用に残す)。
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+# 実行中の処理(AI下書きは数十秒かかる)を次の起動で打ち切らない。重なった分は待たせる。
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call sales coach tick endpoint
+        run: |
+          HTTP_STATUS=$(curl -s -o /tmp/coach_tick_body -w "%{http_code}" --max-time 150 \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+            "https://portal.esco-duct.com/api/sales/coach-tick")
+          echo "HTTP status: $HTTP_STATUS"
+          cat /tmp/coach_tick_body || true
+          echo ""
+          if [ "$HTTP_STATUS" != "200" ]; then
+            echo "Sales coach tick endpoint returned non-200: $HTTP_STATUS"
+            exit 1
+          fi
+          echo "Sales coach tick run completed."
+
+      - name: Notify Teams on failure
+        if: failure()
+        uses: daigo-cloud/devlop-cron/.github/actions/notify-failure@main
+        with:
+          webhook-url: ${{ secrets.MONITORING_TEAMS_WEBHOOK_URL }}

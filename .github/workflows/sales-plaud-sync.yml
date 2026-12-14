@@ -1,0 +1,41 @@
+name: Sales Plaud Sync
+
+on:
+  # 営業の Plaud 録音の要約を各自の Plaud（公式MCP）から取り、統合ポータルの「確認待ちの録音」（/sales/recordings）に入れる。
+  # 毎日1回 JST 06:17（UTC 21:17・混む毎時0分・30分を避ける）・土日も動かす（Plaud のリフレッシュトークンが7日で切れるため、空くと全員つなぎ直しになる）。
+  # 暗号鍵なし・管理画面の取込スイッチ切・実行中のときはサーバ側が skipped で200を返す（成功で記録）。
+  # 応答は件数だけ（人名・メール・題名・本文を含まない）なのでログに出してよい。
+  # 2026-12-14 社長の確認を取って登録。
+  # 止め方: このファイルの schedule を外す、または /sales/admin/plaud で取込を切にする。
+  schedule:
+    - cron: "17 21 * * *"
+  workflow_dispatch:
+
+# 同一ワークフローの連続起動では古い実行をキャンセルし多重実行を防ぐ。
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call sales Plaud sync endpoint
+        run: |
+          HTTP_STATUS=$(curl -s -o /tmp/plaud_sync_body -w "%{http_code}" --max-time 120 \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+            "https://portal.esco-duct.com/api/sales/plaud-sync")
+          echo "HTTP status: $HTTP_STATUS"
+          cat /tmp/plaud_sync_body || true
+          echo ""
+          if [ "$HTTP_STATUS" != "200" ]; then
+            echo "Sales Plaud sync endpoint returned non-200: $HTTP_STATUS"
+            exit 1
+          fi
+          echo "Sales Plaud sync run completed."
+
+      - name: Notify Teams on failure
+        if: failure()
+        uses: daigo-cloud/devlop-cron/.github/actions/notify-failure@main
+        with:
+          webhook-url: ${{ secrets.MONITORING_TEAMS_WEBHOOK_URL }}

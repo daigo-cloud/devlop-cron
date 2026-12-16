@@ -98,6 +98,6 @@ jobs:
 
       - name: Notify Teams on failure
         if: failure()
-        uses: daigo-cloud/devlop-cron/.github/actions/notify-failure@main
+        uses: esco-duct/devlop-cron/.github/actions/notify-failure@main
         with:
           webhook-url: ${{ secrets.MONITORING_TEAMS_WEBHOOK_URL }}

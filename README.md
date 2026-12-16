@@ -15,7 +15,7 @@
 このリポの Actions secret に本体と同じ `CRON_SECRET` を設定する:
 
 ```
-gh secret set CRON_SECRET --repo daigo-cloud/devlop-cron
+gh secret set CRON_SECRET --repo esco-duct/devlop-cron
 ```
 
 ## ワークフロー一覧

@@ -14,13 +14,15 @@ on:
     - cron: "17 13 * * *" # JST 22:17
   workflow_dispatch:
 
-# 同一ワークフローの連続起動では古い実行をキャンセルし多重実行を防ぐ。
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   sync:
+    # 切替時は SALES_PLAUD_GITHUB_PAUSED=true で定時分だけ止め、実行中・待機中が
+    # なくなった後に Azure 側を有効化する。復帰は Azure 側停止・終了確認後に変数を解除。
+    if: github.event_name == 'workflow_dispatch' || vars.SALES_PLAUD_GITHUB_PAUSED != 'true'
+    # 停止中の定時起動が手動実行をキャンセルしないようにジョブ側で排他する。
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     steps:
       - name: Call sales Plaud sync endpoint
